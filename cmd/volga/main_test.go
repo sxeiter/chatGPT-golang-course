@@ -82,3 +82,18 @@ func TestRemainingSeats(t *testing.T) {
 		}
 	}
 }
+
+func TestNameKey(t *testing.T) {
+	got := nameKey("aNnA")
+	want := "anna"
+
+	if got != want {
+		t.Errorf("Ожидали %s, получили %s", want, got)
+	}
+
+	got = nameKey("ПАВЕЛ")
+	want = "павел"
+	if got != want {
+		t.Errorf("Ожидали %s, получили %s", want, got)
+	}
+}
