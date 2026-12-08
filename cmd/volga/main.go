@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	reservations "example.com/volga-booking/internal/booking"
-	"example.com/volga-booking/internal/storage"
 )
 
 const bookingsFile = "bookings.json"
@@ -14,28 +13,38 @@ const bookingsFile = "bookings.json"
 type Booking = reservations.Booking
 
 func main() {
-	room := "Волга"
-	fmt.Println("Переговорная:", room)
-	seats := 3
-	var booking []Booking
-
-	var state reservations.State
-	readErr := storage.LoadJSON(bookingsFile, &state)
-
-	if readErr == nil {
-		booking = state.Bookings
-	} else if !os.IsNotExist(readErr) {
-		readErr = storage.LoadJSON(bookingsFile, &booking)
+	rooms := []reservations.Room{
+		{Name: "Волга", Capacity: 3},
+		{Name: "Кама", Capacity: 5},
 	}
 
+	printRoomMenu(rooms)
+
+	var choise string
+	if _, err := fmt.Scan(&choise); err != nil {
+		return
+	}
+
+	number, err := strconv.Atoi(choise)
+	if err != nil || number < 1 || number > len(rooms) {
+		fmt.Println("Такого номера комнаты нет")
+		return
+	}
+
+	room := rooms[number-1]
+	fmt.Println("Переговорная:", room.Name)
+
+	state, readErr := loadState(bookingsFile)
 	if readErr == nil {
-		fmt.Println("Загружено броней:", len(booking))
+		fmt.Println("Загружено броней:", len(state.Bookings))
 	} else if os.IsNotExist(readErr) {
 		fmt.Println("Истории пока нет. Начинаем с пустого списка.")
 	} else {
 		fmt.Println("Не удалось загрузить историю:", readErr)
 		return
 	}
+
+	booking := state.Bookings
 
 	maxID := state.LastID
 	for _, entry := range booking {
@@ -46,6 +55,11 @@ func main() {
 
 	changed := false
 	for i := range booking {
+		if booking[i].RoomName == "" {
+			booking[i].RoomName = "Волга"
+			changed = true
+		}
+
 		if booking[i].ID == 0 {
 			maxID++
 			booking[i].ID = maxID
@@ -54,21 +68,24 @@ func main() {
 	}
 
 	if changed {
-		if err := saveBookings(booking); err != nil {
+		if err := saveBookings(booking, maxID); err != nil {
 			fmt.Println("Не удалось сохранить номера броней:", err)
 			return
 		}
 	}
 
-	seatsByName := make(map[string]int)
-	for _, entry := range booking {
-		seats -= entry.Seats
-		seatsByName[entry.NameKey()] += entry.Seats
+	fmt.Println("Свободные места по комнатам:")
+	for _, currentRoom := range rooms {
+		free := currentRoom.AvailableSeats(booking)
+		fmt.Printf("%s: %d из %d\n", currentRoom.Name, free, currentRoom.Capacity)
 	}
+
+	seats := room.AvailableSeats(booking)
+
 	for {
 		var input string
-		fmt.Println("Свободных мест:", seats)
-		fmt.Println("Сколько мест забронировать? Введи -1 для выбора брони по номеру или 0 для перехода к сводке.")
+		fmt.Printf("Свободных мест: %d из %d\n", seats, room.Capacity)
+		fmt.Println("Сколько мест забронировать? Введи -2 для смены комнаты, -1 для отмены брони или 0 для перехода к сводке.")
 		fmt.Scan(&input)
 		requested, err := strconv.Atoi(input)
 		if err != nil {
@@ -84,10 +101,9 @@ func main() {
 				fmt.Println("Пока нечего отменять")
 				continue
 			}
-			fmt.Println("Список броней:")
-			for _, entry := range booking {
-				fmt.Printf("№%d — %s, мест: %d\n", entry.ID, entry.Name, entry.Seats)
-			}
+
+			printBookingList(booking)
+
 			fmt.Println("Введи номер брони для отмены или 0, чтобы вернуться в меню.")
 			var numberText string
 			if _, err := fmt.Scan(&numberText); err != nil {
@@ -102,32 +118,37 @@ func main() {
 				continue
 			}
 
-			index := -1
-			for i, entry := range booking {
-				if entry.ID == number {
-					index = i
-					break
-				}
-			}
-			if index == -1 {
-				fmt.Println("Бронь с таким номером не найдена.")
+			updated, canceled, found := reservations.RemoveByID(booking, number)
+			if !found {
+				fmt.Println("Бронь с таким номером не найдена")
 				continue
 			}
+			booking = updated
 
-			canceled := booking[index]
-			booking = append(booking[:index], booking[index+1:]...)
-			seats += canceled.Seats
-			seatsByName[canceled.NameKey()] -= canceled.Seats
+			seats = room.AvailableSeats(booking)
 
-			if seatsByName[canceled.NameKey()] == 0 {
-				delete(seatsByName, canceled.NameKey())
-			}
-
-			if err := saveBookings(booking); err != nil {
+			if err := saveBookings(booking, maxID); err != nil {
 				fmt.Println("Не удалось сохранить отмену:", err)
 				return
 			}
-			fmt.Printf("Отменили бронь на имя %s. Освободилось мест: %d.\n", canceled.Name, canceled.Seats)
+			fmt.Printf("Отменили бронь №%d на имя %s. Освободилось мест: %d.\n", canceled.ID, canceled.Name, canceled.Seats)
+		} else if requested == -2 {
+			printRoomMenu(rooms)
+
+			var choice string
+			if _, err := fmt.Scan(&choice); err != nil {
+				return
+			}
+
+			number, err := strconv.Atoi(choice)
+			if err != nil || number < 1 || number > len(rooms) {
+				fmt.Println("Такого номера комнаты нет.")
+				continue
+			}
+
+			room = rooms[number-1]
+			seats = room.AvailableSeats(booking)
+			fmt.Println("Переговорная:", room.Name)
 		} else if requested < 0 {
 			fmt.Println("Введи число мест от 1, -1 для отмены или 0 для перехода к сводке.")
 		} else if enoughSeats(seats, requested) {
@@ -136,10 +157,10 @@ func main() {
 			fmt.Println("На чье имя оформить бронь?")
 			fmt.Scan(&name)
 			maxID++
-			entry := Booking{ID: maxID, Name: name, Seats: requested}
+			entry := Booking{ID: maxID, Name: name, Seats: requested, RoomName: room.Name}
 			booking = append(booking, entry)
-			seatsByName[entry.NameKey()] += entry.Seats
-			if err := saveBookings(booking); err != nil {
+
+			if err := saveBookings(booking, maxID); err != nil {
 				fmt.Println("Не удалось сохранить бронь:", err)
 				return
 			}
@@ -149,26 +170,35 @@ func main() {
 		} else {
 			missing := requested - seats
 			fmt.Printf("Недостаточно свободных мест. Запрошено: %d. Доступно: %d. Не хватает %d.\n", requested, seats, missing)
-			if seats == 0 {
+			switch seats {
+			case 0:
 				fmt.Println("Все места заняты. Введи -1, для отмены брони, или 0, чтобы перейти к сводке.")
-			} else if seats == 1 {
+			case 1:
 				fmt.Println("Можно забронировать только одно место.")
-			} else {
+			default:
 				fmt.Printf("Можно забронировать от 1 до %d мест.\n", seats)
 			}
 		}
 	}
 
-	printReport(booking, seats, seatsByName)
+	roomBookings := room.Bookings(booking)
+
+	roomSeatsByName := make(map[string]int)
+	for _, entry := range roomBookings {
+		roomSeatsByName[entry.NameKey()] += entry.Seats
+	}
+
+	fmt.Println("Сводка по комнате:", room.Name)
+	printReport(roomBookings, seats, roomSeatsByName)
 
 	for {
 		var searchName string
-		fmt.Println("Чьи брони посчитать? Введи 0, чтобы выйти.")
+		fmt.Printf("Чьи брони посчитать в комнате «%s»? Введи 0, чтобы выйти.\n", room.Name)
 		fmt.Scan(&searchName)
 		if searchName == "0" {
 			return
 		}
-		totalForName, found := seatsByName[nameKey(searchName)]
+		totalForName, found := roomSeatsByName[nameKey(searchName)]
 
 		if !found {
 			fmt.Printf("По имени %s бронирований нет.\n", searchName)
@@ -198,8 +228,4 @@ func seatsForName(bookings []Booking, name string) int {
 
 func nameKey(name string) string {
 	return reservations.NameKey(name)
-}
-
-func saveBookings(bookings []Booking) error {
-	return storage.SaveJSON(bookingsFile, bookings)
 }

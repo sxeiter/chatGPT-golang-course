@@ -1,1 +1,1 @@
-[{"id":1,"name":"anna","seats":1},{"id":4,"name":"mia","seats":1},{"id":5,"name":"иван","seats":1}]
+{"last_id":7,"bookings":[{"id":1,"name":"anna","seats":1,"room_name":"Волга"},{"id":4,"name":"mia","seats":1,"room_name":"Волга"},{"id":6,"name":"макс","seats":1,"room_name":"Волга"}]}
