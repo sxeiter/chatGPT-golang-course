@@ -18,22 +18,6 @@ func main() {
 		{Name: "Кама", Capacity: 5},
 	}
 
-	printRoomMenu(rooms)
-
-	var choise string
-	if _, err := fmt.Scan(&choise); err != nil {
-		return
-	}
-
-	number, err := strconv.Atoi(choise)
-	if err != nil || number < 1 || number > len(rooms) {
-		fmt.Println("Такого номера комнаты нет")
-		return
-	}
-
-	room := rooms[number-1]
-	fmt.Println("Переговорная:", room.Name)
-
 	state, readErr := loadState(bookingsFile)
 	if readErr == nil {
 		fmt.Println("Загружено броней:", len(state.Bookings))
@@ -74,19 +58,25 @@ func main() {
 		}
 	}
 
-	fmt.Println("Свободные места по комнатам:")
-	for _, currentRoom := range rooms {
-		free := currentRoom.AvailableSeats(booking)
-		fmt.Printf("%s: %d из %d\n", currentRoom.Name, free, currentRoom.Capacity)
+	room, ok := chooseRoom(rooms, booking)
+	if !ok {
+		fmt.Println("Ввод завершён.")
+		return
 	}
 
+	fmt.Println("Переговорная:", room.Name)
 	seats := room.AvailableSeats(booking)
 
 	for {
 		var input string
 		fmt.Printf("Свободных мест: %d из %d\n", seats, room.Capacity)
 		fmt.Println("Сколько мест забронировать? Введи -2 для смены комнаты, -1 для отмены брони или 0 для перехода к сводке.")
-		fmt.Scan(&input)
+
+		if _, err := fmt.Scan(&input); err != nil {
+			fmt.Println("Воод запрещен")
+			return
+		}
+
 		requested, err := strconv.Atoi(input)
 		if err != nil {
 			fmt.Println("Введите число цифрами, например 1 или 2")
@@ -133,29 +123,26 @@ func main() {
 			}
 			fmt.Printf("Отменили бронь №%d на имя %s. Освободилось мест: %d.\n", canceled.ID, canceled.Name, canceled.Seats)
 		} else if requested == -2 {
-			printRoomMenu(rooms)
-
-			var choice string
-			if _, err := fmt.Scan(&choice); err != nil {
+			selected, ok := chooseRoom(rooms, booking)
+			if !ok {
+				fmt.Println("Ввод завершён.")
 				return
 			}
 
-			number, err := strconv.Atoi(choice)
-			if err != nil || number < 1 || number > len(rooms) {
-				fmt.Println("Такого номера комнаты нет.")
-				continue
-			}
-
-			room = rooms[number-1]
+			room = selected
 			seats = room.AvailableSeats(booking)
-			fmt.Println("Переговорная:", room.Name)
+			fmt.Println("Переговорная", room.Name)
 		} else if requested < 0 {
 			fmt.Println("Введи число мест от 1, -1 для отмены или 0 для перехода к сводке.")
 		} else if enoughSeats(seats, requested) {
-			seats = remainingSeats(seats, requested)
 			var name string
 			fmt.Println("На чье имя оформить бронь?")
-			fmt.Scan(&name)
+			if _, err := fmt.Scan(&name); err != nil {
+				fmt.Println("Воод завершен, бронь не создана")
+				return
+			}
+			seats = remainingSeats(seats, requested)
+
 			maxID++
 			entry := Booking{ID: maxID, Name: name, Seats: requested, RoomName: room.Name}
 			booking = append(booking, entry)
@@ -194,7 +181,12 @@ func main() {
 	for {
 		var searchName string
 		fmt.Printf("Чьи брони посчитать в комнате «%s»? Введи 0, чтобы выйти.\n", room.Name)
-		fmt.Scan(&searchName)
+
+		if _, err := fmt.Scan(&searchName); err != nil {
+			fmt.Println("Поиск завершен")
+			return
+		}
+
 		if searchName == "0" {
 			return
 		}
