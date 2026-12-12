@@ -70,10 +70,10 @@ func main() {
 	for {
 		var input string
 		fmt.Printf("Свободных мест: %d из %d\n", seats, room.Capacity)
-		fmt.Println("Сколько мест забронировать? Введи -3 для брони комнаты для группы, -2 для смены комнаты, -1 для отмены брони или 0 для перехода к сводке.")
+		fmt.Println("Сколько мест забронировать? Введи -3 для поиска комнаты для группы, -2 для смены комнаты, -1 для отмены брони или 0 для перехода к сводке.")
 
 		if _, err := fmt.Scan(&input); err != nil {
-			fmt.Println("Воод запрещен")
+			fmt.Println("Ввод запрещен")
 			return
 		}
 
@@ -125,7 +125,7 @@ func main() {
 		} else if requested == -2 {
 			selected, ok := chooseRoom(rooms, booking)
 			if !ok {
-				fmt.Println("Ввод завершён.")
+				fmt.Println("Ввод завершён")
 				return
 			}
 
@@ -133,28 +133,8 @@ func main() {
 			seats = room.AvailableSeats(booking)
 			fmt.Println("Переговорная", room.Name)
 		} else if requested == -3 {
-			fmt.Println("Сколько человек в группе?")
-
-			var inputSize string
-			if _, err := fmt.Scan(&inputSize); err != nil {
-				fmt.Println("Ввод завершен")
+			if !searchRoomsForGroup(rooms, booking) {
 				return
-			}
-
-			groupSize, err := strconv.Atoi(inputSize)
-			if err != nil || groupSize <= 0 {
-				fmt.Println("Введите целое число больше нуля")
-				continue
-			}
-			suitable := reservations.RoomsForGroup(rooms, booking, groupSize)
-			if len(suitable) == 0 {
-				fmt.Println("Сейчас ни в одной комнате нет столько свободных мест")
-				continue
-			}
-
-			fmt.Println("Подходящие комнаты:")
-			for _, room := range suitable {
-				fmt.Printf("%s - свободно %d из %d\n", room.Name, room.AvailableSeats(booking), room.Capacity)
 			}
 		} else if requested < 0 {
 			fmt.Println("Введи число мест от 1, -1 для отмены или 0 для перехода к сводке.")
@@ -162,7 +142,7 @@ func main() {
 			var name string
 			fmt.Println("На чье имя оформить бронь?")
 			if _, err := fmt.Scan(&name); err != nil {
-				fmt.Println("Воод завершен, бронь не создана")
+				fmt.Println("Ввод завершен, бронь не создана")
 				return
 			}
 			seats = remainingSeats(seats, requested)
