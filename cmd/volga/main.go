@@ -8,6 +8,12 @@ import (
 	reservations "example.com/volga-booking/internal/booking"
 )
 
+const (
+	commandReport     = 0
+	commandCancel     = -1
+	commandChangeRoom = -2
+	commandSearch     = -3
+)
 const bookingsFile = "bookings.json"
 
 type Booking = reservations.Booking
@@ -62,112 +68,83 @@ func main() {
 	fmt.Println("Переговорная:", room.Name)
 	seats := room.AvailableSeats(state.Bookings)
 
+bookingLoop:
 	for {
 		var input string
+
 		fmt.Printf("Свободных мест: %d из %d\n", seats, room.Capacity)
-		fmt.Println("Сколько мест забронировать? Введи -3 для поиска комнаты для группы, -2 для смены комнаты, -1 для отмены брони или 0 для перехода к сводке.")
+
+		fmt.Println("Сколько мест забронировать?")
+		fmt.Printf("%d — поиск комнаты для группы\n", commandSearch)
+		fmt.Printf("%d — сменить переговорную\n", commandChangeRoom)
+		fmt.Printf("%d — отменить бронь\n", commandCancel)
+		fmt.Printf("%d — перейти к сводке\n", commandReport)
 
 		if _, err := fmt.Scan(&input); err != nil {
-			fmt.Println("Ввод запрещен")
+			fmt.Println("Ввод завершён.")
 			return
 		}
 
 		requested, err := strconv.Atoi(input)
 		if err != nil {
-			fmt.Println("Введите число цифрами, например 1 или 2")
+			fmt.Println("Введите целое число.")
 			continue
 		}
 
-		if requested == 0 {
-			fmt.Println("Бронирование завершено")
-			break
-		} else if requested == -1 {
-			if len(state.Bookings) == 0 {
-				fmt.Println("Пока нечего отменять")
-				continue
-			}
+		switch {
+		case requested == commandReport:
+			fmt.Println("Бронирование завершено.")
+			break bookingLoop
 
-			printBookingList(state.Bookings)
-
-			fmt.Println("Введи номер брони для отмены или 0, чтобы вернуться в меню.")
-			var numberText string
-			if _, err := fmt.Scan(&numberText); err != nil {
+		case requested == commandCancel:
+			if !cancelBooking(&state) {
 				return
 			}
-			number, err := strconv.Atoi(numberText)
-			if err != nil || number < 0 {
-				fmt.Println("Введи номер брони из списка.")
-				continue
-			}
-			if number == 0 {
-				continue
-			}
 
-			updated, canceled, found := reservations.RemoveByID(state.Bookings, number)
-			if !found {
-				fmt.Println("Бронь с таким номером не найдена")
-				continue
-			}
-			state.Bookings = updated
-
-			seats = room.AvailableSeats(state.Bookings)
-
-			if err := saveBookings(state.Bookings, state.LastID); err != nil {
-				fmt.Println("Не удалось сохранить отмену:", err)
-				return
-			}
-			fmt.Printf("Отменили бронь №%d на имя %s. Освободилось мест: %d.\n", canceled.ID, canceled.Name, canceled.Seats)
-		} else if requested == -2 {
+		case requested == commandChangeRoom:
 			selected, ok := chooseRoom(rooms, state.Bookings)
 			if !ok {
-				fmt.Println("Ввод завершён")
+				fmt.Println("Ввод завершён.")
 				return
 			}
 
 			room = selected
-			seats = room.AvailableSeats(state.Bookings)
-			fmt.Println("Переговорная", room.Name)
-		} else if requested == -3 {
+			fmt.Println("Переговорная:", room.Name)
+
+		case requested == commandSearch:
 			if !searchRoomsForGroup(rooms, state.Bookings) {
 				return
 			}
-		} else if requested < 0 {
-			fmt.Println("Введи число мест от 1, -1 для отмены или 0 для перехода к сводке.")
-		} else if enoughSeats(seats, requested) {
-			var name string
 
-			fmt.Println("На чье имя оформить бронь?")
+		case requested < 0:
+			fmt.Println("Неизвестная команда.")
 
-			if _, err := fmt.Scan(&name); err != nil {
-				fmt.Println("Ввод завершен, бронь не создана")
+		case enoughSeats(seats, requested):
+			if !createBooking(&state, room, requested) {
 				return
 			}
 
-			entry, created := state.AddBooking(room, name, requested)
-			if !created {
-				fmt.Println("Не удалось создать бронь")
-				continue
-			}
-
-			if err := saveBookings(state.Bookings, state.LastID); err != nil {
-				fmt.Println("Не удалось сохранить бронь:", err)
-				return
-			}
-
-			seats = room.AvailableSeats(state.Bookings)
-			fmt.Printf("Бронь №%d на имя %s. Мест: %d. Осталось: %d.\n", entry.ID, entry.Name, entry.Seats, seats)
-		} else {
+		default:
 			missing := requested - seats
-			fmt.Printf("Недостаточно свободных мест. Запрошено: %d. Доступно: %d. Не хватает %d.\n", requested, seats, missing)
+
+			fmt.Printf(
+				"Недостаточно свободных мест. Запрошено: %d. Доступно: %d. Не хватает: %d.\n",
+				requested, seats, missing,
+			)
+
 			switch seats {
 			case 0:
-				fmt.Println("Все места заняты. Введи -1, для отмены брони, или 0, чтобы перейти к сводке.")
+				fmt.Println("Все места заняты.")
+
 			case 1:
 				fmt.Println("Можно забронировать только одно место.")
+
 			default:
 				fmt.Printf("Можно забронировать от 1 до %d мест.\n", seats)
 			}
 		}
+
+		seats = room.AvailableSeats(state.Bookings)
 	}
 
 	roomBookings := room.Bookings(state.Bookings)

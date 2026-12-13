@@ -1,6 +1,9 @@
 package booking
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 type Booking struct {
 	ID       int    `json:"id"`
@@ -19,11 +22,24 @@ func (s *State) NextID() int {
 	return s.LastID
 }
 
-func (s *State) AddBooking(room Room, name string, seats int) (Booking, bool) {
-	available := room.AvailableSeats(s.Bookings)
+func (s *State) AddBooking(room Room, name string, seats int) (Booking, error) {
+	if seats <= 0 {
+		return Booking{}, ErrInvalidSeats
+	}
 
-	if seats <= 0 || seats > available {
-		return Booking{}, false
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Booking{}, ErrEmptyName
+	}
+
+	length := len([]rune(name))
+	if length < 2 {
+		return Booking{}, ErrShortName
+	}
+
+	available := room.AvailableSeats(s.Bookings)
+	if seats > available {
+		return Booking{}, fmt.Errorf("%w: запрошено %d, доступно %d", ErrNotEnoughSeats, seats, available)
 	}
 
 	entry := Booking{
@@ -34,7 +50,7 @@ func (s *State) AddBooking(room Room, name string, seats int) (Booking, bool) {
 	}
 
 	s.Bookings = append(s.Bookings, entry)
-	return entry, true
+	return entry, nil
 }
 
 func NameKey(name string) string {
