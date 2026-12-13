@@ -14,6 +14,29 @@ type State struct {
 	Bookings []Booking `json:"bookings"`
 }
 
+func (s *State) NextID() int {
+	s.LastID++
+	return s.LastID
+}
+
+func (s *State) AddBooking(room Room, name string, seats int) (Booking, bool) {
+	available := room.AvailableSeats(s.Bookings)
+
+	if seats <= 0 || seats > available {
+		return Booking{}, false
+	}
+
+	entry := Booking{
+		ID:       s.NextID(),
+		Name:     name,
+		Seats:    seats,
+		RoomName: room.Name,
+	}
+
+	s.Bookings = append(s.Bookings, entry)
+	return entry, true
+}
+
 func NameKey(name string) string {
 	return strings.ToLower(name)
 }

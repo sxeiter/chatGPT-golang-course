@@ -28,44 +28,39 @@ func main() {
 		return
 	}
 
-	booking := state.Bookings
-
-	maxID := state.LastID
-	for _, entry := range booking {
-		if entry.ID > maxID {
-			maxID = entry.ID
+	for _, entry := range state.Bookings {
+		if entry.ID > state.LastID {
+			state.LastID = entry.ID
 		}
 	}
-
 	changed := false
-	for i := range booking {
-		if booking[i].RoomName == "" {
-			booking[i].RoomName = "Волга"
+	for i := range state.Bookings {
+		if state.Bookings[i].RoomName == "" {
+			state.Bookings[i].RoomName = "Волга"
 			changed = true
 		}
 
-		if booking[i].ID == 0 {
-			maxID++
-			booking[i].ID = maxID
+		if state.Bookings[i].ID == 0 {
+			state.Bookings[i].ID = state.NextID()
 			changed = true
 		}
 	}
 
 	if changed {
-		if err := saveBookings(booking, maxID); err != nil {
+		if err := saveBookings(state.Bookings, state.LastID); err != nil {
 			fmt.Println("Не удалось сохранить номера броней:", err)
 			return
 		}
 	}
 
-	room, ok := chooseRoom(rooms, booking)
+	room, ok := chooseRoom(rooms, state.Bookings)
 	if !ok {
 		fmt.Println("Ввод завершён.")
 		return
 	}
 
 	fmt.Println("Переговорная:", room.Name)
-	seats := room.AvailableSeats(booking)
+	seats := room.AvailableSeats(state.Bookings)
 
 	for {
 		var input string
@@ -87,12 +82,12 @@ func main() {
 			fmt.Println("Бронирование завершено")
 			break
 		} else if requested == -1 {
-			if len(booking) == 0 {
+			if len(state.Bookings) == 0 {
 				fmt.Println("Пока нечего отменять")
 				continue
 			}
 
-			printBookingList(booking)
+			printBookingList(state.Bookings)
 
 			fmt.Println("Введи номер брони для отмены или 0, чтобы вернуться в меню.")
 			var numberText string
@@ -108,56 +103,59 @@ func main() {
 				continue
 			}
 
-			updated, canceled, found := reservations.RemoveByID(booking, number)
+			updated, canceled, found := reservations.RemoveByID(state.Bookings, number)
 			if !found {
 				fmt.Println("Бронь с таким номером не найдена")
 				continue
 			}
-			booking = updated
+			state.Bookings = updated
 
-			seats = room.AvailableSeats(booking)
+			seats = room.AvailableSeats(state.Bookings)
 
-			if err := saveBookings(booking, maxID); err != nil {
+			if err := saveBookings(state.Bookings, state.LastID); err != nil {
 				fmt.Println("Не удалось сохранить отмену:", err)
 				return
 			}
 			fmt.Printf("Отменили бронь №%d на имя %s. Освободилось мест: %d.\n", canceled.ID, canceled.Name, canceled.Seats)
 		} else if requested == -2 {
-			selected, ok := chooseRoom(rooms, booking)
+			selected, ok := chooseRoom(rooms, state.Bookings)
 			if !ok {
 				fmt.Println("Ввод завершён")
 				return
 			}
 
 			room = selected
-			seats = room.AvailableSeats(booking)
+			seats = room.AvailableSeats(state.Bookings)
 			fmt.Println("Переговорная", room.Name)
 		} else if requested == -3 {
-			if !searchRoomsForGroup(rooms, booking) {
+			if !searchRoomsForGroup(rooms, state.Bookings) {
 				return
 			}
 		} else if requested < 0 {
 			fmt.Println("Введи число мест от 1, -1 для отмены или 0 для перехода к сводке.")
 		} else if enoughSeats(seats, requested) {
 			var name string
+
 			fmt.Println("На чье имя оформить бронь?")
+
 			if _, err := fmt.Scan(&name); err != nil {
 				fmt.Println("Ввод завершен, бронь не создана")
 				return
 			}
-			seats = remainingSeats(seats, requested)
 
-			maxID++
-			entry := Booking{ID: maxID, Name: name, Seats: requested, RoomName: room.Name}
-			booking = append(booking, entry)
+			entry, created := state.AddBooking(room, name, requested)
+			if !created {
+				fmt.Println("Не удалось создать бронь")
+				continue
+			}
 
-			if err := saveBookings(booking, maxID); err != nil {
+			if err := saveBookings(state.Bookings, state.LastID); err != nil {
 				fmt.Println("Не удалось сохранить бронь:", err)
 				return
 			}
 
-			fmt.Printf("Бронь №%d на имя %s. Мест: %d. Осталось: %d.\n",
-				entry.ID, entry.Name, entry.Seats, seats)
+			seats = room.AvailableSeats(state.Bookings)
+			fmt.Printf("Бронь №%d на имя %s. Мест: %d. Осталось: %d.\n", entry.ID, entry.Name, entry.Seats, seats)
 		} else {
 			missing := requested - seats
 			fmt.Printf("Недостаточно свободных мест. Запрошено: %d. Доступно: %d. Не хватает %d.\n", requested, seats, missing)
@@ -172,7 +170,7 @@ func main() {
 		}
 	}
 
-	roomBookings := room.Bookings(booking)
+	roomBookings := room.Bookings(state.Bookings)
 
 	roomSeatsByName := make(map[string]int)
 	for _, entry := range roomBookings {
